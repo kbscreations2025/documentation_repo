@@ -637,6 +637,32 @@ X-Client-Secret: <span class="s">&lt;ask your superadmin for this&gt;</span></pr
         <tr><td>User calls <code>logout</code></td><td>Trusted device revoked too — next login there needs a fresh OTP</td></tr>
         <tr><td>Superadmin revokes manually</td><td>Same effect, without waiting for the user to log out</td></tr>
       </table>
+
+      <h3 style="font-size: 16px; margin: 32px 0 10px;">What a "trusted device" actually is</h3>
+      <p style="color: var(--muted); font-size: 14.5px; margin: 0 0 16px;">
+        A trusted device is a per-<code>(user, app)</code> record created the moment <code>verify-otp</code>
+        succeeds — it's what lets that specific device skip the OTP step on future logins to that specific
+        app. It is <strong>not</strong> a device-wide or account-wide trust: the same phone logging into two
+        different registered apps gets challenged separately for each one, and the same user on two different
+        devices needs two separate trusted-device records.
+      </p>
+      <table class="status-table" style="margin-bottom: 16px;">
+        <tr><th>Field</th><th>What it's for</th></tr>
+        <tr><td><code>device_token</code></td><td>The value your app stores (cookie/localStorage) and sends back on <code>verify-login</code>. Only its hash is kept server-side — same pattern as password/OTP storage, so this guide never shows a real one.</td></tr>
+        <tr><td><code>created_at</code></td><td>When this device first completed OTP verification for this app.</td></tr>
+        <tr><td><code>last_used_at</code></td><td>Updated every time this device skips OTP via a trusted <code>verify-login</code> call.</td></tr>
+        <tr><td><code>ip_address</code> / <code>user_agent</code></td><td>Captured from the request that last used this device — what the superadmin sees when deciding whether to revoke it.</td></tr>
+      </table>
+      <div class="callout note">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+        <p>Superadmins can see and revoke a user's trusted devices per app from the dashboard (Users → a user's app access → Devices), each shown with its IP/user-agent and last-used time. This is an admin-only view in the dashboard, not a <code>/api/v1</code> endpoint your app calls directly — your app only ever sends <code>device_token</code> and reacts to whether the response needs a fresh OTP or not.</p>
+      </div>
+      <p style="color: var(--muted); font-size: 14.5px; margin: 16px 0 0;">
+        Revoking a device (by the superadmin, or implicitly via that device calling <code>logout</code>) deletes
+        its record outright — there's no "disabled but remembered" state. The next <code>verify-login</code>
+        from that device, even with the old <code>device_token</code>, finds no match and falls back to the
+        normal <code>otp_required</code> flow, exactly like a brand-new device.
+      </p>
     </section>
 
     <section class="block" id="session-limit">

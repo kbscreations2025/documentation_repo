@@ -527,6 +527,10 @@ X-Client-Secret: <span class="s">&lt;ask your superadmin for this&gt;</span></pr
   <span class="k">"device_token"</span>: <span class="c">null</span>
 }</pre>
           <p>Either path can instead return <code>session_limit_reached</code> — see below. Resend with <code>force_logout_others: true</code> (kill every blocking session) or <code>logout_session_ids: [...]</code> (kill only the ones picked, for a limit above 1) to proceed.</p>
+          <p><strong>OTP-free users.</strong> The superadmin can mark individual users as OTP-free. For them, a correct password on a new device returns <code>success</code> with tokens and a fresh <code>device_token</code> straight away — no <code>otp_required</code> step. Nothing changes in your integration (store the tokens and <code>device_token</code> as usual); the session limit still applies, and every such login and device is recorded in the superadmin's audit log.</p>
+          <div class="code-label">Too many wrong passwords</div>
+          <pre class="code">{ <span class="k">"status"</span>: <span class="s">"error"</span>, <span class="k">"message"</span>: <span class="s">"too many failed attempts — try again in 15 minutes"</span> }</pre>
+          <p>5 wrong passwords in a row lock that account for 15 minutes, even if the next password is correct. Show the message as-is rather than retrying.</p>
         </div>
       </div>
     </section>
@@ -553,13 +557,14 @@ X-Client-Secret: <span class="s">&lt;ask your superadmin for this&gt;</span></pr
   <span class="k">"device_token"</span>: <span class="s">"x2Y5wvY4WqDLHwEPu_vSOOs8DctUM8DMkP8mbkBaVlM"</span>
 }</pre>
           <p>The code is consumed the moment it's used — a repeat attempt gets a brand-new one, not a replay of the old. A blocked attempt (session limit reached) does <strong>not</strong> consume it, so the confirmed retry reuses the same code.</p>
+          <p><strong>Wrong guesses are limited.</strong> 5 wrong codes destroy that OTP — even the right code then returns <code>invalid or expired OTP</code>. The user has to start again with <code>verify-login</code> (which needs the password) to get a new code.</p>
         </div>
       </div>
     </section>
 
     <section class="block" id="verify-token">
       <h2>/verify-token</h2>
-      <p class="dek">Validate an <code>access_token</code> on protected requests. Returns the user's identity and permissions.</p>
+      <p class="dek">Validate an <code>access_token</code> on protected requests. Returns the user's identity and permissions. It also confirms the user is still active, so a deactivated (or test-expired) user gets <code>{"status": "error", "message": "access no longer valid"}</code> immediately instead of when their token runs out.</p>
       <div class="endpoint-card">
         <div class="endpoint-head"><span class="verb">POST</span><span class="path">/api/v1/verify-token</span></div>
         <div class="endpoint-body">
@@ -571,7 +576,7 @@ X-Client-Secret: <span class="s">&lt;ask your superadmin for this&gt;</span></pr
 
     <section class="block" id="refresh-token">
       <h2>/refresh-token</h2>
-      <p class="dek">Mints a new <code>access_token</code> from the <code>refresh_token</code>. The session itself doesn't expire on a schedule — it's valid until logout, deactivation, or deletion.</p>
+      <p class="dek">Mints a new <code>access_token</code> from the <code>refresh_token</code>. The session doesn't expire on a calendar schedule — it's valid until logout, deactivation, deletion, or <strong>90 days without a refresh</strong>. Every successful refresh counts as activity for the user (it keeps them from being auto-deactivated after 60 idle days) and resets that 90-day clock.</p>
       <div class="endpoint-card">
         <div class="endpoint-head"><span class="verb">POST</span><span class="path">/api/v1/refresh-token</span></div>
         <div class="endpoint-body">
@@ -708,7 +713,7 @@ X-Client-Secret: <span class="s">&lt;ask your superadmin for this&gt;</span></pr
         <div class="flow-step"><div class="num">1</div><div class="txt">Store <code>access_token</code>, <code>refresh_token</code>, <strong>and</strong> <code>device_token</code> from <code>verify-otp</code> — a common bug is only keeping the access token, which makes sessions expire in 15 minutes no matter what.</div></div>
         <div class="flow-step"><div class="num">2</div><div class="txt">Catch a 401 on any protected request → <code>POST /refresh-token</code> with the <code>refresh_token</code>.</div></div>
         <div class="flow-step"><div class="num">3</div><div class="txt">On <code>{status:"success"}</code>, retry the original request once with the new <code>access_token</code>.</div></div>
-        <div class="flow-step"><div class="num">4</div><div class="txt">On <code>{status:"error"}</code>, the refresh_token itself is gone (logout/deactivated/deleted) — this is the one case where you send the user to a real login.</div></div>
+        <div class="flow-step"><div class="num">4</div><div class="txt">On <code>{status:"error"}</code>, the refresh_token itself is gone (logout/deactivated/deleted, or no refresh for 90 days) — this is the one case where you send the user to a real login.</div></div>
       </div>
       <div class="callout danger" style="margin-top: 18px;">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9L2.7 18a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
